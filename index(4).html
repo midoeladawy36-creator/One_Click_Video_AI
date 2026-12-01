@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One Click Video AI</title>
+<style>
+:root{--bg:#0b1020;--panel:#151d33;--line:#2b3858;--text:#f5f7ff;--muted:#aab5d0;--accent:#7c9cff;--good:#42d392}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(145deg,#0b1020,#111a31);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;min-height:100vh}
+main{max-width:980px;margin:auto;padding:22px}
+header{text-align:center;padding:12px 0 20px}
+h1{font-size:clamp(25px,5vw,38px);margin:0 0 8px}
+header p,.hint{color:var(--muted);line-height:1.7}
+.layout{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.panel{background:rgba(21,29,51,.96);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 12px 35px #0003}
+label{display:block;font-weight:700;margin:12px 0 7px}
+input[type=text],textarea,input[type=file]{width:100%;background:#0c1428;border:1px solid var(--line);border-radius:11px;color:var(--text);padding:12px;font:inherit}
+textarea{min-height:180px;resize:vertical;line-height:1.8}
+input[type=file]{padding:10px}
+button{border:0;border-radius:12px;padding:13px 16px;font:inherit;font-weight:800;cursor:pointer}
+.primary{background:var(--accent);color:#081126;width:100%;margin-top:14px}
+.secondary{background:#263653;color:white}
+button:disabled{opacity:.45;cursor:not-allowed}
+canvas{width:100%;aspect-ratio:16/9;background:#050914;border:1px solid var(--line);border-radius:13px;display:block}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.status{padding:12px;border-radius:11px;background:#0c1428;color:var(--muted);margin-top:12px;line-height:1.6;min-height:48px}
+.status.good{color:var(--good)}
+audio{width:100%;margin-top:10px}
+small{color:var(--muted);line-height:1.6;display:block;margin-top:7px}
+footer{text-align:center;color:var(--muted);font-size:13px;padding:20px}
+@media(max-width:760px){main{padding:14px}.layout{grid-template-columns:1fr}.panel{padding:15px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>🎬 One Click Video AI</h1>
+<p>حوّل قصتك إلى فيديو، وادمج التعليق الصوتي داخل ملف الفيديو تلقائيًا.</p>
+</header>
+<div class="layout">
+<section class="panel">
+<label for="title">عنوان القصة</label>
+<input id="title" type="text" value="الحياة اختبار" maxlength="90">
+<label for="story">نص القصة</label>
+<textarea id="story">الحياة مش دايمًا سهلة، وكل يوم فيها اختبار جديد.
+
+ساعات بنقع، وساعات بنحس إن الطريق طويل ومفيش أمل.
+
+لكن القوة الحقيقية إنك تقوم تاني، وتكمل مهما حصل.
+
+خليك مؤمن بنفسك، فكل اختبار بيعلّمك، وكل خطوة بتقربك من حلمك.</textarea>
+<label for="audioFile">ملف الصوت (MP3 أو WAV)</label>
+<input id="audioFile" type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/*">
+<small>اختر تعليقًا صوتيًا بصيغة MP3 أو WAV. سيُدمج داخل الفيديو الناتج تلقائيًا؛ لا تحتاج إلى رفعه إلى أي موقع. لإنشاء صوت من النص تلقائيًا نحتاج لاحقًا إلى ربط خدمة تحويل نص إلى كلام.</small>
+<audio id="audioPreview" controls hidden></audio>
+<button class="primary" id="previewBtn">معاينة القصة</button>
+</section>
+<section class="panel">
+<label>معاينة الفيديو</label>
+<canvas id="screen" width="1280" height="720"></canvas>
+<div class="actions">
+<button class="secondary" id="prevBtn">المشهد السابق</button>
+<button class="secondary" id="nextBtn">المشهد التالي</button>
+</div>
+<button class="primary" id="recordBtn">🎥 إنشاء الفيديو بالصوت</button>
+<div class="status" id="status">اكتب القصة، واختر ملف التعليق الصوتي، ثم اضغط «إنشاء الفيديو بالصوت».</div>
+<div id="downloadArea"></div>
+</section>
+</div>
+<footer>One Click Video AI · دمج الصوت محليًا داخل المتصفح دون رفع ملفاتك إلى خادم.</footer>
+</main>
+<script>
+const canvas=document.getElementById('screen'), ctx=canvas.getContext('2d');
+const titleEl=document.getElementById('title'), storyEl=document.getElementById('story');
+const audioInput=document.getElementById('audioFile'), audio=document.getElementById('audioPreview');
+const statusEl=document.getElementById('status'), recordBtn=document.getElementById('recordBtn');
+let scenes=[], sceneIndex=0, currentUrl=null, recording=false;
+
+function makeScenes(){
+  const raw=storyEl.value.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+  scenes=raw.length?raw:['اكتب قصتك هنا'];
+  sceneIndex=0; draw();
+}
+function roundedRect(x,y,w,h,r){
+  ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+}
+function wrapText(text,maxWidth){
+  const words=text.split(/\s+/);let lines=[],line='';
+  for(const word of words){const test=line?line+' '+word:word;if(ctx.measureText(test).width>maxWidth&&line){lines.push(line);line=word}else line=test}
+  if(line)lines.push(line);return lines;
+}
+function draw(){
+  const w=canvas.width,h=canvas.height;
+  const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,'#111d3a');g.addColorStop(1,'#301d4f');
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='rgba(124,156,255,.12)';
+  for(let i=0;i<8;i++){ctx.beginPath();ctx.arc((i*197+sceneIndex*53)%w,(i*113)%h,70+i*8,0,Math.PI*2);ctx.fill()}
+  ctx.fillStyle='#91aaff';ctx.font='bold 28px Arial';ctx.textAlign='center';ctx.fillText('ONE CLICK VIDEO AI',w/2,90);
+  ctx.fillStyle='#fff';ctx.font='bold 58px Arial';ctx.fillText(titleEl.value||'قصتي',w/2,190);
+  const text=scenes[sceneIndex]||'ابدأ بكتابة قصتك';
+  ctx.font='bold 43px Arial';ctx.fillStyle='#f2f5ff';
+  const lines=wrapText(text,1000);const startY=360-(lines.length-1)*30;
+  lines.forEach((line,i)=>ctx.fillText(line,w/2,startY+i*68));
+  ctx.fillStyle='rgba(255,255,255,.7)';ctx.font='24px Arial';
+  ctx.fillText(`المشهد ${sceneIndex+1} من ${Math.max(scenes.length,1)}`,w/2,640);
+}
+function setStatus(msg,good=false){statusEl.textContent=msg;statusEl.className='status'+(good?' good':'')}
+document.getElementById('previewBtn').onclick=makeScenes;
+document.getElementById('prevBtn').onclick=()=>{if(!scenes.length)makeScenes();sceneIndex=(sceneIndex-1+scenes.length)%scenes.length;draw()};
+document.getElementById('nextBtn').onclick=()=>{if(!scenes.length)makeScenes();sceneIndex=(sceneIndex+1)%scenes.length;draw()};
+titleEl.addEventListener('input',draw);
+storyEl.addEventListener('input',()=>{makeScenes()});
+audioInput.addEventListener('change',()=>{
+  if(currentUrl)URL.revokeObjectURL(currentUrl);
+  const file=audioInput.files[0];
+  if(!file){audio.hidden=true;return}
+  currentUrl=URL.createObjectURL(file);audio.src=currentUrl;audio.hidden=false;
+  setStatus('تم اختيار الملف الصوتي: '+file.name,true);
+});
+function wait(ms){return new Promise(r=>setTimeout(r,ms))}
+function getSupportedMime(){
+  const types=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  return types.find(t=>MediaRecorder.isTypeSupported(t))||'';
+}
+recordBtn.onclick=async()=>{
+  if(recording)return;
+  if(!window.MediaRecorder||!canvas.captureStream){setStatus('المتصفح لا يدعم تسجيل الفيديو. جرّب Chrome محدثًا.');return}
+  const file=audioInput.files[0];
+  if(!file){setStatus('ارفع ملف MP3 أو WAV أولًا حتى ندمج الصوت في الفيديو.');return}
+  makeScenes();
+  recordBtn.disabled=true;recording=true;document.getElementById('downloadArea').innerHTML='';
+  let audioContext, source, destination, stream, recorder, chunks=[];
+  try{
+    audio.pause();audio.currentTime=0;
+    audioContext=new (window.AudioContext||window.webkitAudioContext)();
+    await audioContext.resume();
+    source=audioContext.createMediaElementSource(audio);
+    destination=audioContext.createMediaStreamDestination();
+    source.connect(destination);
+    source.connect(audioContext.destination);
+    const videoStream=canvas.captureStream(30);
+    stream=new MediaStream([...videoStream.getVideoTracks(),...destination.stream.getAudioTracks()]);
+    const mime=getSupportedMime();
+    recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+    recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+    const finished=new Promise(resolve=>recorder.onstop=resolve);
+    recorder.start(500);
+    setStatus('جاري إنشاء الفيديو ودمج الصوت... لا تغلق الصفحة.',true);
+    await audio.play();
+    const audioDuration=Number.isFinite(audio.duration)?audio.duration:0;
+    const totalMs=Math.max(12000,Math.min(180000,audioDuration?audioDuration*1000:scenes.length*4500));
+    const perScene=totalMs/scenes.length;
+    const start=performance.now();
+    let i=0;
+    while(performance.now()-start<totalMs){
+      sceneIndex=i%scenes.length;draw();
+      await wait(Math.min(perScene,500));
+      if(performance.now()-start>=((i+1)*perScene))i++;
+    }
+    audio.pause();
+    recorder.stop();
+    await finished;
+    const blob=new Blob(chunks,{type:recorder.mimeType||'video/webm'});
+    if(!blob.size)throw new Error('ملف الفيديو الناتج فارغ. جرّب ملف صوت آخر.');
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=url;a.download='One_Click_Video_AI_with_audio.webm';
+    a.textContent='⬇ تحميل الفيديو بالصوت';a.className='download';
+    a.style.cssText='display:block;text-align:center;margin-top:14px;padding:14px;background:#42d392;color:#07152a;border-radius:12px;font-weight:900;text-decoration:none';
+    document.getElementById('downloadArea').appendChild(a);
+    setStatus('اكتمل الفيديو وتم دمج الصوت داخله. اضغط زر التحميل الأخضر لحفظ ملف WebM.',true);
+    videoStream.getTracks().forEach(t=>t.stop());
+  }catch(err){
+    console.error(err);setStatus('حصل خطأ: '+(err.message||err)+' — تأكد من اختيار ملف صوت وجرّب Chrome.');
+  }finally{
+    if(audioContext){try{await audioContext.close()}catch(e){}}
+    recording=false;recordBtn.disabled=false;
+  }
+};
+makeScenes();
+</script>
+</body>
+</html>
